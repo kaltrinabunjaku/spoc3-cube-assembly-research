@@ -106,6 +106,38 @@ def replay(initial, commands):
     return cubes
 
 
+def validate_chromosome(initial, chromosome, num_cubes, max_commands):
+    x = np.asarray(chromosome, dtype=int)
+
+    if x.ndim != 1 or len(x) % 2 != 1:
+        return False
+
+    if x[-1] != -1 or np.any(x[:-1] == -1):
+        return False
+
+    n = (len(x) - 1) // 2
+
+    if n > max_commands:
+        return False
+
+    cubes = ProgrammableCubes(initial.copy())
+
+    for i in range(n):
+        cube_id = int(x[2 * i])
+        move_id = int(x[2 * i + 1])
+
+        if not (0 <= cube_id < num_cubes):
+            return False
+
+        if not (0 <= move_id < 6):
+            return False
+
+        if cubes.apply_single_update_step(cube_id, move_id) != 1:
+            return False
+
+    return True
+
+
 def save_best(problem, x, fitness, fraction):
     name = problem.lower()
 
@@ -308,3 +340,118 @@ if __name__ == "__main__":
         raise ValueError("Unknown scenario")
 
     optimize(problem, restarts, steps)
+
+
+def test_saved_solution():
+    problem = "ISS"
+    os.chdir(ESA)
+
+    udp = programmable_cubes_UDP(problem)
+    num_cubes, max_commands, _ = SCENARIOS[problem]
+
+    initial = np.load(
+        f"{udp.setup['path']}/Initial_Config.npy"
+    )
+
+    fitness, x = load_best(
+        problem, udp, num_cubes, max_commands
+    )
+
+    valid = validate_chromosome(
+        initial, x, num_cubes, max_commands
+    )
+
+    print("Scenario:", problem)
+    print("Commands:", (len(x) - 1) // 2)
+    print("Official fitness:", fitness)
+    print("All moves legal:", valid)
+
+
+def find_illegal_moves():
+    problem = "ISS"
+    os.chdir(ESA)
+
+    udp = programmable_cubes_UDP(problem)
+    num_cubes, max_commands, _ = SCENARIOS[problem]
+
+    initial = np.load(
+        f"{udp.setup['path']}/Initial_Config.npy"
+    )
+
+    fitness, x = load_best(
+        problem, udp, num_cubes, max_commands
+    )
+
+    cubes = ProgrammableCubes(initial.copy())
+    illegal = []
+
+    for i in range((len(x) - 1) // 2):
+        cube_id = int(x[2 * i])
+        move_id = int(x[2 * i + 1])
+
+        result = cubes.apply_single_update_step(
+            cube_id, move_id
+        )
+
+        if result != 1:
+            illegal.append((i + 1, cube_id, move_id))
+
+    print("Total commands:", (len(x) - 1) // 2)
+    print("Illegal commands:", len(illegal))
+    print("Illegal move details:", illegal)
+
+def clean_saved_solution():
+    problem = "ISS"
+    os.chdir(ESA)
+
+    udp = programmable_cubes_UDP(problem)
+    num_cubes, max_commands, _ = SCENARIOS[problem]
+
+    initial = np.load(
+        f"{udp.setup['path']}/Initial_Config.npy"
+    )
+
+    old_fitness, x = load_best(
+        problem, udp, num_cubes, max_commands
+    )
+
+    cubes = ProgrammableCubes(initial.copy())
+    clean_commands = []
+
+    for i in range((len(x) - 1) // 2):
+        cube_id = int(x[2 * i])
+        move_id = int(x[2 * i + 1])
+
+        if cubes.apply_single_update_step(cube_id, move_id) == 1:
+            clean_commands.extend([cube_id, move_id])
+
+    clean_x = np.asarray(clean_commands + [-1], dtype=int)
+
+    new_fitness = float(udp.fitness(clean_x)[0])
+
+    valid = validate_chromosome(
+        initial, clean_x, num_cubes, max_commands
+    )
+
+    print("Old commands:", (len(x) - 1) // 2)
+    print("New commands:", (len(clean_x) - 1) // 2)
+    print("Old fitness:", old_fitness)
+    print("New fitness:", new_fitness)
+    print("All moves legal:", valid)
+
+    if not valid:
+        raise RuntimeError("Cleaned solution is not legal")
+
+    if new_fitness > old_fitness + 1e-10:
+        raise RuntimeError("Cleaned fitness became worse")
+
+    path = ROOT / "best_iss_clean.json"
+
+    with open(path, "w") as f:
+        json.dump({
+            "problem": problem,
+            "official_fitness": new_fitness,
+            "chromosome": clean_x.tolist()
+        }, f, indent=2)
+
+    print("Saved:", path)
