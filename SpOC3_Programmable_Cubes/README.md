@@ -1,0 +1,98 @@
+# SpOC-3: Programmable Cubes – zgjidhje me Greedy + BFS
+
+Sfida e ESA-s (GECCO 2024 Space Optimisation Competition): https://optimise.esa.int/challenge/spoc-3-programmable-cubes/About
+Kodi zyrtar dhe të dhënat: https://github.com/esa/SpOC3 (dosja `Challenge 3 Programmable Cubes`)
+
+## 1. Problemi, shkurt
+
+- Kemi **N kuba** në një rrjetë 3D (ISS: 148 kuba / 3 lloje, JWST: 643 / 6, Enterprise: 1472 / 10).
+- Jepet konfigurimi **fillestar** (pozicionet + llojet) dhe konfigurimi **i synuar**.
+- Kubat e të njëjtit lloj janë të ndërkëmbyeshëm: qeliza e synuar e llojit *t* plotësohet nga *çdo* kub i llojit *t*.
+- E vetmja lëvizje: **pivotimi** – kubi rrotullohet 90° ose 180° rreth një teh të një kubi fqinj.
+  Komanda = (ID e kubit, 0–5): 0/1 = kundër/sipas akrepave në rrafshin x-y, 2/3 në y-z, 4/5 në x-z.
+- Një lëvizje është e ligjshme vetëm nëse:
+  1. heqja e kubit **nuk e ndan** grupin në dy pjesë (kubi nuk është "articulation point"),
+  2. kubi **nuk përplaset** gjatë rrotullimit dhe **ngjitet** me një kub tjetër në fund
+     (kontrollohet me një model 5×5 qelizash rreth kubit, në rrafshin e rrotullimit).
+- Kromozomi: `[c0, m0, c1, m1, ..., -1]`. Komandat e paligjshme injorohen, por **numërohen**.
+
+**Fitness** (më i vogël = më mirë, ideali −1):
+
+    F(x) = 0.9 · C(x)/N + 0.1 · (1 − L(x)/Lmax)
+    f(x) = −(F(x) − F0) / (1 − F0)
+
+C = kuba në vend të saktë, L = numri i komandave, Lmax = 6 000 / 30 000 / 100 000.
+Pra objektivi kryesor është numri i kubave të saktë; numri i komandave është sekondar (vetëm 10%).
+
+## 2. Ideja e algoritmit
+
+Vëzhgimi kyç: nëse e mbajmë **pjesën tjetër të grupit të palëvizur**, lëvizjet e lejuara të *një* kubi
+formojnë një graf mbi qelizat bosh rreth sipërfaqes. Rruga më e shkurtër e një kubi drejt një qelize
+gjendet me **BFS**. Kështu problemi i madh kthehet në shumë probleme të vogla "çoje këtë kub atje".
+
+Çdo iteracion:
+
+| Hapi | Çfarë bën | Kur |
+|---|---|---|
+| 0. Articulation points | Algoritmi i Tarjan-it gjen kubat që NUK mund të lëvizin (do ta ndanin grupin). | gjithmonë |
+| 1. **Mbushje** | Për çdo lloj *t*: BFS e **kundërt** multi-source nga të gjitha qelizat bosh të synuara të llojit *t* → distanca e përafërt e çdo kubi. Për kandidatët më të mirë: BFS **i saktë** përpara dhe zgjedhja e synimit me pikë më të mira: `distanca − 2·(fqinjë të zënë)` (mbush "xhepat" para se të mbyllen). | përherë provohet i pari |
+| Kontroll anti-mbyllje | Pas mbushjes, flood-fill i hapësirës bosh nga fqinjët: nëse u krijua **zgavër e mbyllur** me qeliza të synuara brenda → refuzo. | në çdo mbushje |
+| 2. **Dëbim** | Kubi i llojit të gabuar që zë një qelizë të synuar del në një qelizë "parkimi" (jo-synim). | kur s'ka mbushje |
+| 3. **Stafetë** | Një kub i saktë kalon në një synim tjetër të lirë të të njëjtit lloj, për të hapur rrugë. Pranohet vetëm nëse **shikimi përpara** (5 mbushje greedy) jep fitim neto. | kur ngec |
+| 4. **Perturbim** | Një kub i gabuar zhvendoset në një vend tjetër parkimi – po ashtu vetëm me fitim neto. | kur ngec |
+
+Në fund, kromozomi **shkurtohet te prefiksi me fitness-in më të mirë** (komandat që s'sjellin kuba të saktë vetëm dëmtojnë).
+
+Pse funksionon:
+- **BFS e kundërt** (nga synimet drejt kubave) jep distancat për të gjithë kubat me një kalim të vetëm, në vend të N kalimeve.
+- Hapat 3–4 kanë garanci progresi (pranohen vetëm nëse rritet C), prandaj algoritmi nuk bie në cikle.
+- Simulatori i brendshëm është kopje 1:1 e rregullave të ESA-s (i shpejtuar me numba) – fitness-i i brendshëm
+  përputhet saktësisht me `udp.fitness(x)` zyrtar.
+
+Kompleksiteti: një BFS kushton O(S·6·24), ku S = qelizat bosh rreth sipërfaqes. Për Enterprise një iteracion
+zgjat rreth 0.1–0.3 s.
+
+## 3. Rezultatet (të verifikuara me vlerësuesin zyrtar)
+
+| Problemi | Kuba të saktë | Komanda | Fitness zyrtar | (versioni i parë) |
+|---|---|---|---|---|
+| ISS | **148 / 148** | 525 / 6 000 | **−0.9886** | −0.9730 |
+| JWST | 602 / 643 | 2 678 / 30 000 | **−0.9052** | −0.8873 |
+| Enterprise | 1381 / 1472 | 5 907 / 100 000 | **−0.9114** | −0.8920 |
+
+Fitness 0 = asnjë lëvizje, −1 = ideali. ISS u zgjidh plotësisht.
+
+### Përmirësimet në versionin e dytë
+1. **Renditja e ndërtimit me zbërthim virtual.** Forma e synuar zbërthehet virtualisht: hiqen një nga një
+   kubat që mund të dalin jashtë kutisë kufizuese. Renditja e kundërt e heqjes = renditje ndërtimi
+   "nga brenda jashtë". Gjatë mbushjes lejohen vetëm qelizat bosh brenda një "dritareje" (10–60) nga ato
+   që duhen ndërtuar më herët, që qelizat e brendshme të mbushen para se t'i mbyllin shtresat e jashtme.
+2. **Perturbim më i fortë.** Kur algoritmi ngec, lejohen të lëvizin përkohësisht edhe kuba të saktë afër
+   problemit (distancë ≤ 2), vetëm nëse 8 hapa përpara japin fitim neto.
+3. **Kontroll global i arritshmërisë** (opsioni `global`): refuzohet çdo mbushje që i bën të paarritshme
+   qelizat bosh të synuara për një kub që vjen nga jashtë. Ndihmon te JWST.
+4. **Multi-start.** Rastësi e vogël në renditjen e kandidatëve (`noise`) + parametra të rastësishëm;
+   ekzekutohet shumë herë dhe ruhet më i miri (`multi.py`).
+
+## 4. Si ta ekzekutosh
+
+```bash
+git clone https://github.com/esa/SpOC3.git
+pip install numpy numba matplotlib
+export SPOC3_DIR="SpOC3/Challenge 3 Programmable Cubes"
+# multi-start: problemi, nr_ekzekutimesh, limiti_kohes_per_ekzekutim_s, seed_fillestar [global]
+RANK=1 python3 multi.py ISS 30 60 0
+RANK=1 python3 multi.py JWST 20 600 300 global
+RANK=1 python3 multi.py Enterprise 6 1200 300
+python3 verify.py JWST "$SPOC3_DIR"   # fitness zyrtar
+python3 verify.py ISS              # fitness zyrtar me kodin e ESA
+python3 make_submission.py         # krijon submission_iss.json etj. për https://optimize.esa.int/submit
+```
+
+Skedarët `*_x.npy` janë zgjidhjet më të mira deri tani; `*.score` mban fitness-in e tyre, që `multi.py` ta zëvendësojë vetëm kur gjen diçka më të mirë. `make_submission.py` vetëm krijon JSON-at lokalisht, nuk dorëzon asgjë.
+
+## 5. Ide për përmirësim
+
+- Më shumë ekzekutime multi-start (sidomos për Enterprise, ku u bënë vetëm 6).
+- **Lëvizje paralele në rrugë**: shkurto rrugët duke lejuar kuba të tjerë si "ura" të përkohshme.
+- **Faza e fundit me kërkim lokal** (p.sh. simulated annealing mbi renditjen e kubave) për kubat e fundit të ngecur.
