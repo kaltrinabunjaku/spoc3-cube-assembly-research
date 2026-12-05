@@ -54,13 +54,21 @@ zgjat rreth 0.1–0.3 s.
 
 ## 3. Rezultatet (të verifikuara me vlerësuesin zyrtar)
 
-| Problemi | Kuba të saktë | Komanda | Fitness zyrtar | (versioni i parë) |
-|---|---|---|---|---|
-| ISS | **148 / 148** | 525 / 6 000 | **−0.9886** | −0.9730 |
-| JWST | 602 / 643 | 2 678 / 30 000 | **−0.9052** | −0.8873 |
-| Enterprise | 1381 / 1472 | 5 907 / 100 000 | **−0.9114** | −0.8920 |
+| Problemi | Kuba të saktë | Komanda | Fitness zyrtar | v1 | v2 |
+|---|---|---|---|---|---|
+| ISS | **148 / 148** | 525 / 6 000 | **−0.9886** | −0.9730 | −0.9886 |
+| JWST | 606 / 643 | 2 754 / 30 000 | **−0.9129** | −0.8873 | −0.9052 |
+| Enterprise | 1416 / 1472 | 6 576 / 100 000 | **−0.9412** | −0.8920 | −0.9114 |
 
 Fitness 0 = asnjë lëvizje, −1 = ideali. ISS u zgjidh plotësisht.
+
+### Përmirësimi në versionin e tretë: `polish.py` (riparim nga zgjidhja më e mirë)
+Në vend që algoritmi të niset nga zero, `polish.py` e riprodhon zgjidhjen më të mirë të ruajtur dhe
+vazhdon **vetëm me fazën e riparimit**, me kërkim shumë më të gjerë: deri në 120 kuba kandidatë,
+rrugë deri në 20 lëvizje, 25 destinacione për kub dhe shikim përpara deri në 10 mbushje.
+Çdo lëvizje pranohet vetëm nëse rrit numrin e kubave të saktë, kështu që rezultati s'mund të përkeqësohet.
+Meqë zgjedhja e kandidatëve është e rastësishme, përsëritja me seed-e të ndryshme jep fitime të reja.
+Enterprise u rrit nga 1381 në 1416 kuba të saktë, JWST nga 602 në 606.
 
 ### Përmirësimet në versionin e dytë
 1. **Renditja e ndërtimit me zbërthim virtual.** Forma e synuar zbërthehet virtualisht: hiqen një nga një
@@ -84,6 +92,9 @@ export SPOC3_DIR="SpOC3/Challenge 3 Programmable Cubes"
 RANK=1 python3 multi.py ISS 30 60 0
 RANK=1 python3 multi.py JWST 20 600 300 global
 RANK=1 python3 multi.py Enterprise 6 1200 300
+# riparim nga zgjidhja me e mire: problemi, koha_s, seed [global]
+python3 polish.py Enterprise 600 11
+python3 polish.py JWST 300 12 global
 python3 verify.py JWST "$SPOC3_DIR"   # fitness zyrtar
 python3 verify.py ISS              # fitness zyrtar me kodin e ESA
 python3 make_submission.py         # krijon submission_iss.json etj. për https://optimize.esa.int/submit
@@ -93,6 +104,9 @@ Skedarët `*_x.npy` janë zgjidhjet më të mira deri tani; `*.score` mban fitne
 
 ## 5. Ide për përmirësim
 
-- Më shumë ekzekutime multi-start (sidomos për Enterprise, ku u bënë vetëm 6).
+- Më shumë përsëritje të `polish.py` me seed-e të reja (sidomos Enterprise, ende përmirësohet).
+- Për JWST riparimi ngec rreth 606: kubat e mbetur janë kryesisht "articulation points" dhe qelizat bosh
+  janë në xhepa të ngushtë. Duhet një lëvizje më e fuqishme, p.sh. zhvendosja e disa kubave të saktë
+  njëkohësisht (shikim përpara me 2 lëvizje) për të hapur rrugë.
 - **Lëvizje paralele në rrugë**: shkurto rrugët duke lejuar kuba të tjerë si "ura" të përkohshme.
 - **Faza e fundit me kërkim lokal** (p.sh. simulated annealing mbi renditjen e kubave) për kubat e fundit të ngecur.
