@@ -54,13 +54,29 @@ zgjat rreth 0.1–0.3 s.
 
 ## 3. Rezultatet (të verifikuara me vlerësuesin zyrtar)
 
-| Problemi | Kuba të saktë | Komanda | Fitness zyrtar | v1 | v2 |
-|---|---|---|---|---|---|
-| ISS | **148 / 148** | 525 / 6 000 | **−0.9886** | −0.9730 | −0.9886 |
-| JWST | 606 / 643 | 2 754 / 30 000 | **−0.9129** | −0.8873 | −0.9052 |
-| Enterprise | 1416 / 1472 | 6 576 / 100 000 | **−0.9412** | −0.8920 | −0.9114 |
+| Problemi | Kuba të saktë | Komanda | Fitness zyrtar | v1 | v2 | v3 |
+|---|---|---|---|---|---|---|
+| ISS | **148 / 148** | 525 / 6 000 | **−0.9886** | −0.9730 | −0.9886 | −0.9886 |
+| JWST | 613 / 643 | 2 900 / 30 000 | **−0.9262** | −0.8873 | −0.9052 | −0.9129 |
+| Enterprise | 1416 / 1472 | 6 576 / 100 000 | **−0.9412** | −0.8920 | −0.9114 | −0.9412 |
 
 Fitness 0 = asnjë lëvizje, −1 = ideali. ISS u zgjidh plotësisht.
+
+### Përmirësimi në versionin e katërt: kontrolli i "hyrjes" (`entry_check`)
+Diagnoza: në fund, asnjë nga qelizat bosh të synuara nuk arrihej nga ndonjë kub i lirë. Arsyeja është gjeometrike:
+që një kub të hyjë në një qelizë me rrotullim, rregullat kërkojnë që disa qeliza fqinje të jenë bosh.
+Një qelizë me 5 fqinjë të zënë (shpesh edhe me 4) nuk mbushet dot kurrë.
+
+Rregulli i ri: pas çdo mbushjeje kontrollohen qelizat bosh të synuara në rreze 2. Nëse ndonjëra ishte e
+"hyrshme" (ekzistonte të paktën një lëvizje e ligjshme që hyn në të) dhe tani nuk është më, mbushja refuzohet.
+Kjo e detyron vetvetiu renditjen e duhur: xhepi mbushet para fqinjëve. JWST u rrit nga 602 (pa riparim) në 613.
+
+Në versionin final kontrolli bëhet **para** lëvizjes (kubi vendoset virtualisht në destinacion), pa
+lëvizur dhe rikthyer gjendjen; kjo e bëri rreth 8 herë më të shpejtë. Me `entry_rad=1` kontrollohen vetëm
+6 fqinjët (më shpejt, por pak më keq te JWST: 609 kundrejt 613). Te Enterprise, edhe kështu, një ekzekutim
+nga zero arrin vetëm 1261 kuba në 25 minuta, ndaj aty mbetet zgjidhja e v3 (1416).
+Një eksperiment tjetër, "rinisja me përparësi" (qelizat që mbetën bosh ndërtohen të parat në ekzekutimin
+e radhës), nuk dha përmirësim dhe nuk përdoret.
 
 ### Përmirësimi në versionin e tretë: `polish.py` (riparim nga zgjidhja më e mirë)
 Në vend që algoritmi të niset nga zero, `polish.py` e riprodhon zgjidhjen më të mirë të ruajtur dhe
@@ -90,7 +106,7 @@ pip install numpy numba matplotlib
 export SPOC3_DIR="SpOC3/Challenge 3 Programmable Cubes"
 # multi-start: problemi, nr_ekzekutimesh, limiti_kohes_per_ekzekutim_s, seed_fillestar [global]
 RANK=1 python3 multi.py ISS 30 60 0
-RANK=1 python3 multi.py JWST 20 600 300 global
+RANK=1 ENTRY=1 python3 multi.py JWST 20 600 300
 RANK=1 python3 multi.py Enterprise 6 1200 300
 # riparim nga zgjidhja me e mire: problemi, koha_s, seed [global]
 python3 polish.py Enterprise 600 11
@@ -105,8 +121,8 @@ Skedarët `*_x.npy` janë zgjidhjet më të mira deri tani; `*.score` mban fitne
 ## 5. Ide për përmirësim
 
 - Më shumë përsëritje të `polish.py` me seed-e të reja (sidomos Enterprise, ende përmirësohet).
-- Për JWST riparimi ngec rreth 606: kubat e mbetur janë kryesisht "articulation points" dhe qelizat bosh
-  janë në xhepa të ngushtë. Duhet një lëvizje më e fuqishme, p.sh. zhvendosja e disa kubave të saktë
-  njëkohësisht (shikim përpara me 2 lëvizje) për të hapur rrugë.
+- Ta bësh kontrollin e hyrjes më të shpejtë (p.sh. vetëm për 6 fqinjët e drejtpërdrejtë, ose me memorie të
+  rezultateve), që të përdoret edhe te Enterprise – aty pritet fitimi më i madh.
+- Më shumë ekzekutime me `ENTRY=1` për JWST.
 - **Lëvizje paralele në rrugë**: shkurto rrugët duke lejuar kuba të tjerë si "ura" të përkohshme.
 - **Faza e fundit me kërkim lokal** (p.sh. simulated annealing mbi renditjen e kubave) për kubat e fundit të ngecur.

@@ -15,7 +15,7 @@ p, tl = sys.argv[1], float(sys.argv[2])
 seed = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 gc = len(sys.argv) > 4 and sys.argv[4] == 'global'
 
-s = Solver(p, R, slack=2, pocket_w=2.0, inside_pen=0, seed=seed, noise=1.0, global_check=gc)
+s = Solver(p, R, slack=2, pocket_w=2.0, inside_pen=0, seed=seed, noise=1.0, global_check=gc, entry_check=True)
 x = np.load(f'{p}_x.npy')
 for k in range(len(x) // 2):
     s.move_cube(int(x[2 * k]), int(x[2 * k + 1]))

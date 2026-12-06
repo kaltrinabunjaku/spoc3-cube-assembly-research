@@ -12,7 +12,7 @@ for k in range(start, start + runs):
     rng = np.random.default_rng(1000 + k)
     pw = float(rng.choice([1.5, 2.0, 2.5, 3.0])); slack = int(rng.choice([1, 2, 3])); noise = float(rng.choice([0.5, 1.0, 2.0])); window = int(rng.choice([10, 20, 40, 60])) if os.environ.get('RANK') else -1
     t = time.time()
-    s = Solver(p, R, slack=slack, pocket_w=pw, inside_pen=0, seed=k, noise=noise, global_check=gc, window=window)
+    s = Solver(p, R, slack=slack, pocket_w=pw, inside_pen=0, seed=k, noise=noise, global_check=gc, window=window, entry_check=bool(os.environ.get('ENTRY')))
     x = s.solve(verbose=False, time_limit=tl)
     f = s.fitness_of(s.nc, len(s.cmds))
     msg = f'run {k} pw={pw} slack={slack} noise={noise} gc={gc} w={window}: C={s.nc}/{s.n} L={len(s.cmds)} f={f:.5f} ({time.time()-t:.0f}s)'

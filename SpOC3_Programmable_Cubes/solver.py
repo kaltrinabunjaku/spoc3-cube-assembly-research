@@ -272,9 +272,46 @@ def creates_cavity(grid, tgrid, cx, cy, cz, seen, stamp, queue, limit):
     return False
 
 
+@njit(cache=True)
+def enterable(grid, ex, ey, ez, surr, occ_arr, emp_arr, mapping, disp, pat_dir):
+    """A ekziston te pakten nje levizje e ligjshme qe e con nje kub ne qelizen bosh (ex,ey,ez)?"""
+    for a in range(3):
+        for i in range(16):
+            sx = ex - disp[a, i, 0]; sy = ey - disp[a, i, 1]; sz = ez - disp[a, i, 2]
+            if grid[sx, sy, sz] >= 0:
+                continue
+            j = try_move(grid, sx, sy, sz, 2 * a + pat_dir[i], surr, occ_arr, emp_arr, mapping)
+            if j >= 0 and disp[a, j, 0] == disp[a, i, 0] and disp[a, j, 1] == disp[a, i, 1] and disp[a, j, 2] == disp[a, i, 2]:
+                return True
+    return False
+
+
+@njit(cache=True)
+def kills_entry(grid, tgrid, qx, qy, qz, surr, occ_arr, emp_arr, mapping, disp, pat_dir, rad=2):
+    """Qeliza q sapo u mbush. A u be ndonje qelize bosh e synuar afer (rreze 2) e pahyrshme,
+    nderkohe qe para mbushjes ishte e hyrshme?"""
+    me = grid[qx, qy, qz]
+    for dx in range(-rad, rad + 1):
+        for dy in range(-rad, rad + 1):
+            for dz in range(-rad, rad + 1):
+                if rad == 1 and abs(dx) + abs(dy) + abs(dz) != 1:
+                    continue
+                ex = qx + dx; ey = qy + dy; ez = qz + dz
+                if (dx == 0 and dy == 0 and dz == 0) or tgrid[ex, ey, ez] < 0 or grid[ex, ey, ez] >= 0:
+                    continue
+                if enterable(grid, ex, ey, ez, surr, occ_arr, emp_arr, mapping, disp, pat_dir):
+                    continue
+                grid[qx, qy, qz] = -1
+                before = enterable(grid, ex, ey, ez, surr, occ_arr, emp_arr, mapping, disp, pat_dir)
+                grid[qx, qy, qz] = me
+                if before:
+                    return True
+    return False
+
+
 # ------------------------------------------------------------------ solver
 class Solver:
-    def __init__(self, problem, root, slack=2, pocket_w=1.0, inside_pen=2, seed=0, noise=0.0, global_check=False, window=-1):
+    def __init__(self, problem, root, slack=2, pocket_w=1.0, inside_pen=2, seed=0, noise=0.0, global_check=False, window=-1, priority=None, entry_check=False, entry_rad=2, pre_check=True):
         with open(f'{root}/problems/{problem}.json') as f:
             self.setup = json.load(f)
         path = f"{root}/{self.setup['path']}"
@@ -289,6 +326,9 @@ class Solver:
         self.rng = np.random.default_rng(seed)
         self.noise = noise
         self.global_check = global_check
+        self.entry_check = entry_check
+        self.entry_rad = entry_rad
+        self.pre_check = pre_check
         self.use_rank = False
         self.window = window
         M = 14
@@ -313,6 +353,11 @@ class Solver:
         self.reset_state()
         if window >= 0:
             self.compute_build_rank()
+            if priority:
+                # qelizat me perparesi: rank shume i larte -> ndertohen te parat
+                top = int(self.rank_grid.max())
+                for cell, level in priority.items():
+                    self.rank_grid[cell] = top + 1000 * level
 
     # ---------- gjendja
     def reset_state(self):
@@ -386,6 +431,7 @@ class Solver:
         qt = self.bfs_from_free(x, y, z, maxd)
         k = best_target_in_bfs(self.grid, self.tgrid, t, self.queue4, qt,
                                self.slack if t >= 0 else 0, self.pocket_w if t >= 0 else 0.0)
+        self._last_k = k
         self.grid[x, y, z] = i
         return None if k < 0 else self.path_to(k)
 
@@ -403,8 +449,10 @@ class Solver:
             self.move_cube(i, cmd)
         if check and self.seal_check:
             x, y, z = self.pos[i]
+            rad = self.entry_rad
             self.stamp += 1
-            if creates_cavity(self.grid, self.tgrid, x, y, z, self.seen, self.stamp, self.queue3, self.cavity_limit):
+            if creates_cavity(self.grid, self.tgrid, x, y, z, self.seen, self.stamp, self.queue3, self.cavity_limit) or \
+               (self.entry_check and kills_entry(self.grid, self.tgrid, x, y, z, surr, occ_arr, emp_arr, MAPPING, disp, PAT_DIR, rad)):
                 self.restore(self._pre)
                 return False
         return True
@@ -465,13 +513,13 @@ class Solver:
             self.rank_grid[tuple(p)] = r
         self.use_rank = True
 
-    def allowed_tgrid(self):
+    def allowed_tgrid(self, window=None):
         """tgrid ku lejohen vetem synimet bosh me rank >= (rank_max_bosh - window)."""
         et = self.empty_target_cells()
         if not self.use_rank or len(et) == 0:
             return self.tgrid
         r = self.rank_grid[et[:, 0], et[:, 1], et[:, 2]]
-        thr = r.max() - self.window
+        thr = r.max() - (self.window if window is None else window)
         tg = self.tgrid.copy()
         bad = et[r < thr]
         tg[bad[:, 0], bad[:, 1], bad[:, 2]] = -2
@@ -480,14 +528,16 @@ class Solver:
     # ---------- hapat
     def fill_step(self, ap, max_try=25):
         if self.use_rank:
-            full = self.tgrid
-            self.tgrid = self.allowed_tgrid()
-            try:
-                ok = self._fill_step(ap, max_try)
-            finally:
-                self.tgrid = full
-            if ok:
-                return True
+            # provo me dritare gjithnje me te gjere: se pari qelizat qe duhen ndertuar me heret
+            for w in (self.window, self.window * 4 + 20):
+                full = self.tgrid
+                self.tgrid = self.allowed_tgrid(w)
+                try:
+                    ok = self._fill_step(ap, max_try)
+                finally:
+                    self.tgrid = full
+                if ok:
+                    return True
         return self._fill_step(ap, max_try)
 
     def _fill_step(self, ap, max_try=25):
@@ -526,7 +576,26 @@ class Solver:
         cands.sort()
         for _, i in cands[:max_try]:
             path = self.target_path(i, int(self.types[i]), budget)
-            if path is not None and len(path) <= budget and self.apply_path_checked(i, path):
+            if path is None or len(path) > budget:
+                continue
+            if self.entry_check and self.seal_check and self.pre_check:
+                # kontroll i shpejte para levizjes: vendos kubin virtualisht ne destinacion
+                k = self._last_k
+                qx, qy, qz = self.queue4[k, 0], self.queue4[k, 1], self.queue4[k, 2]
+                ox, oy, oz = self.pos[i]
+                self.grid[ox, oy, oz] = -1; self.grid[qx, qy, qz] = i
+                bad = kills_entry(self.grid, self.tgrid, qx, qy, qz, surr, occ_arr, emp_arr, MAPPING, disp, PAT_DIR, self.entry_rad)
+                self.grid[qx, qy, qz] = -1; self.grid[ox, oy, oz] = i
+                if bad:
+                    continue
+                saved = self.entry_check
+                self.entry_check = False          # kontrolli u be; mbetet vetem ai i zgavrave
+                ok = self.apply_path_checked(i, path)
+                self.entry_check = saved
+                if ok:
+                    return True
+                continue
+            if self.apply_path_checked(i, path):
                 return True
         return False
 
@@ -621,7 +690,8 @@ class Solver:
             return True
         if self.relay_step(ap):
             return True
-        if self.perturb_step(ap):
+        big = self.n > 1000
+        if self.perturb_step(ap, max_movers=15 if big else 40, max_dest=6 if big else 10, lookahead=4 if big else 8):
             return True
         if self.seal_check:      # mjet i fundit: mbushje pa kontroll mbylljeje
             self.seal_check = False
