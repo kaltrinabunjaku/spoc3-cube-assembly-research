@@ -54,13 +54,38 @@ zgjat rreth 0.1–0.3 s.
 
 ## 3. Rezultatet (të verifikuara me vlerësuesin zyrtar)
 
-| Problemi | Kuba të saktë | Komanda | Fitness zyrtar | v1 | v2 | v3 |
-|---|---|---|---|---|---|---|
-| ISS | **148 / 148** | 525 / 6 000 | **−0.9886** | −0.9730 | −0.9886 | −0.9886 |
-| JWST | 613 / 643 | 2 900 / 30 000 | **−0.9262** | −0.8873 | −0.9052 | −0.9129 |
-| Enterprise | 1416 / 1472 | 6 576 / 100 000 | **−0.9412** | −0.8920 | −0.9114 | −0.9412 |
+| Problemi | Kuba të saktë | Komanda | Fitness zyrtar | v1 | v2 | v3 | v4 | gërmim |
+|---|---|---|---|---|---|---|---|---|
+| ISS | **148 / 148** | 525 / 6 000 | **−0.9886** | −0.9730 | −0.9886 | −0.9886 | −0.9886 | −0.9886 |
+| JWST | 630 / 643 | 5 016 / 30 000 | **−0.9501** | −0.8873 | −0.9052 | −0.9129 | −0.9262 | −0.9453 |
+| Enterprise | 1447 / 1472 | 12 323 / 100 000 | **−0.9603** | −0.8920 | −0.9114 | −0.9412 | −0.9412 | −0.9496 |
 
 Fitness 0 = asnjë lëvizje, −1 = ideali. ISS u zgjidh plotësisht.
+
+### Hapi i fundit: rindërtimi lokal (`rebuild.py`)
+Për xhepat që as gërmimi s'i hap (thellë brenda strukturës), çmontohet një bllok i tërë rreth xhepit:
+kubat brenda rrezes r hiqen një nga një, nga jashtë drejt brenda (vetëm ata që s'e ndajnë grupin), dhe
+çohen në parkim jashtë bllokut. Pastaj blloku rindërtohet me mbushje greedy me **kontrollin e hyrjes** të
+ndezur, që xhepat të mbushen para fqinjëve. Provohen blloqe gjithnjë më të mëdha: nga rreze 2 me 8 kuba
+deri në rreze 8 me 160 kuba. Pranohet vetëm nëse numri i kubave të saktë rritet.
+JWST: 623 → 630, Enterprise: 1426 → 1447. Kushton më shumë komanda, por çdo kub i saktë vlen shumë më tepër
+se komandat shtesë (te Enterprise 1 kub ≈ 600 komanda në fitness).
+
+### Versioni final: gërmimi (`excavate.py`)
+Qelizat bosh që mbeten në fund janë "xhepa" me 4–5 fqinjë të zënë: asnjë kub nuk hyn dot me rrotullim.
+Riparimi i zakonshëm lëviz vetëm një kub në një kohë, prandaj nuk i hap dot. Gërmimi, për çdo xhep:
+1. heq përkohësisht 1–3 kuba rreth xhepit (fqinjë të drejtpërdrejtë, diagonalë ose në rreze 2) dhe i çon
+   në qeliza parkimi të paktën 3 qeliza larg,
+2. fut në xhep një kub të llojit të duhur (një kub të gabuar, ose edhe një të saktë nga diku tjetër,
+   vendi i të cilit është zakonisht më i arritshëm),
+3. lë mbushjen greedy t'i rimbushë qelizat e liruara.
+Pranohet vetëm nëse numri i kubave të saktë rritet. JWST: 613 → 623, Enterprise: 1416 → 1426.
+Opsionet: `deep` (deri në 3 kuba, rreze 2), `deeper` (edhe treshe të përziera), një seed si argument i katërt
+për renditje të rastësishme, dhe `tunnel` (eksperimental: hap kalim të drejtë nga sipërfaqja deri te xhepi).
+
+Kufiri i mbetur: te JWST 14 xhepat e fundit janë thellë brenda strukturës (5–6 fqinjë të zënë). Edhe me tunel,
+ose kubi i parë i tunelit nuk lëviz dot, ose kubi s'mund të futet në xhep me rrotullim. Për to duhet një
+planifikim më i thellë (p.sh. rindërtim i gjithë zonës përreth).
 
 ### Përmirësimi në versionin e katërt: kontrolli i "hyrjes" (`entry_check`)
 Diagnoza: në fund, asnjë nga qelizat bosh të synuara nuk arrihej nga ndonjë kub i lirë. Arsyeja është gjeometrike:
@@ -111,6 +136,12 @@ RANK=1 python3 multi.py Enterprise 6 1200 300
 # riparim nga zgjidhja me e mire: problemi, koha_s, seed [global]
 python3 polish.py Enterprise 600 11
 python3 polish.py JWST 300 12 global
+# gërmim i xhepave të mbyllur (deep = kërkim më i gjerë)
+python3 excavate.py JWST 600 deep
+python3 excavate.py Enterprise 800 deep
+# rindërtim lokal i blloqeve rreth xhepave (seed si argument i tretë)
+python3 rebuild.py JWST 500 31
+python3 rebuild.py Enterprise 600 21
 python3 verify.py JWST "$SPOC3_DIR"   # fitness zyrtar
 python3 verify.py ISS              # fitness zyrtar me kodin e ESA
 python3 make_submission.py         # krijon submission_iss.json etj. për https://optimize.esa.int/submit
@@ -124,5 +155,6 @@ Skedarët `*_x.npy` janë zgjidhjet më të mira deri tani; `*.score` mban fitne
 - Ta bësh kontrollin e hyrjes më të shpejtë (p.sh. vetëm për 6 fqinjët e drejtpërdrejtë, ose me memorie të
   rezultateve), që të përdoret edhe te Enterprise – aty pritet fitimi më i madh.
 - Më shumë ekzekutime me `ENTRY=1` për JWST.
+- Rindërtim i blloqeve rreth disa xhepave njëherësh, ose me renditjen e ndërtimit (`compute_build_rank`) brenda bllokut.
 - **Lëvizje paralele në rrugë**: shkurto rrugët duke lejuar kuba të tjerë si "ura" të përkohshme.
 - **Faza e fundit me kërkim lokal** (p.sh. simulated annealing mbi renditjen e kubave) për kubat e fundit të ngecur.
