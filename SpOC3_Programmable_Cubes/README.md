@@ -54,13 +54,42 @@ zgjat rreth 0.1–0.3 s.
 
 ## 3. Rezultatet (të verifikuara me vlerësuesin zyrtar)
 
-| Problemi | Kuba të saktë | Komanda | Fitness zyrtar | v1 | v2 | v3 | v4 | gërmim |
-|---|---|---|---|---|---|---|---|---|
-| ISS | **148 / 148** | 525 / 6 000 | **−0.9886** | −0.9730 | −0.9886 | −0.9886 | −0.9886 | −0.9886 |
-| JWST | 630 / 643 | 5 016 / 30 000 | **−0.9501** | −0.8873 | −0.9052 | −0.9129 | −0.9262 | −0.9453 |
-| Enterprise | 1447 / 1472 | 12 323 / 100 000 | **−0.9603** | −0.8920 | −0.9114 | −0.9412 | −0.9412 | −0.9496 |
+| Problemi | Kuba të saktë | Komanda | Fitness zyrtar |
+|---|---|---|---|
+| ISS | **148 / 148** | 525 / 6 000 | **−0.9886** |
+| JWST | 634 / 643 | 5 299 / 30 000 | **−0.9568** |
+| Enterprise | 1462 / 1472 | 11 511 / 100 000 | **−0.9746** |
 
 Fitness 0 = asnjë lëvizje, −1 = ideali. ISS u zgjidh plotësisht.
+
+Historiku (fitness): v1 ISS −0.973 / JWST −0.887 / Enterprise −0.892 → v2 −0.989 / −0.905 / −0.911 →
+v3 (polish) −0.989 / −0.913 / −0.941 → v4 (kontrolli i hyrjes) −0.989 / −0.926 / −0.941 →
+gërmim −0.989 / −0.945 / −0.950 → rindërtim −0.989 / −0.950 / −0.960 → **krater −0.989 / −0.954 / −0.973 → **heqje e lëvizjeve të tepërta −0.989 / −0.957 / −0.975**.
+
+### Raundi i fundit: pranim sipas kubave + pastrim
+Krateri dhe rindërtimi pranoheshin vetëm nëse fitness-i përmirësohej menjëherë, kështu që shumë raste
+"+1 kub, por shumë komanda" refuzoheshin. Me `NCMODE=1` ato pranohen sa herë që rritet numri i kubave,
+dhe pastaj komandat e tepërta hiqen me `prune.py` dhe `shorten.py`. JWST: 632 → 634 kuba (duke u nisur
+nga një zgjidhje me 633 kuba e ndërtuar me renditje strikte për zonën problematike, `chain4.sh`).
+
+### Pastrimi i komandave (`prune.py`, `shorten.py`)
+Riparimet (gërmimi, rindërtimi, krateri) shpesh e nxjerrin një kub në parkim dhe pastaj e kthejnë në të
+njëjtin vend. `prune.py` gjen këto "sythe" në trajektoren e çdo kubi dhe i heq; pas çdo heqjeje e riprodhon
+gjithë sekuencën dhe kontrollon të dy rregullat e ESA-s (pa përplasje dhe pa e ndarë grupin) dhe që numri i
+kubave të saktë nuk bie. `shorten.py` zëvendëson çdo bllok lëvizjesh radhazi të të njëjtit kub me rrugën më
+të shkurtër (BFS). Rezultati: JWST 5 072 → 4 479 komanda, Enterprise 12 965 → 11 513, pa humbur asnjë kub.
+Kujdes: në versionin e parë të `prune.py` mungonte kontrolli i ndarjes së grupit dhe fitness-i zyrtar dilte
+më i ulët; tani kontrollohet, dhe rezultatet janë verifikuar me `verify.py`.
+
+### Krateri (`crater.py`)
+Rindërtimi lokal hiqte së pari kubat më **larg** xhepit, pra e qëronte sipërfaqen e bllokut dhe shpesh
+s'arrinte kurrë te xhepi. Krateri bën të kundërtën: gërmon **drejt** objektivit, duke hequr së pari kubin
+e lëvizshëm më afër tij, dhe pas çdo heqjeje kontrollon:
+- nëse objektivi është xhep: a ka tani rrugë për një kub të tipit të duhur? Po → e fut dhe ndalon gërmimin;
+- nëse objektivi është një kub i ngulur me tip të gabuar: a mund të nxirret tani? Po → e nxjerr, dhe
+  qeliza e tij bëhet xhep që mbushet me tipin e duhur.
+Pastaj krateri rimbushet me kontrollin e hyrjes. Pranohet vetëm nëse fitness-i përmirësohet.
+Enterprise: 1447 → 1462, JWST: 630 → 632.
 
 ### Hapi i fundit: rindërtimi lokal (`rebuild.py`)
 Për xhepat që as gërmimi s'i hap (thellë brenda strukturës), çmontohet një bllok i tërë rreth xhepit:
@@ -142,6 +171,15 @@ python3 excavate.py Enterprise 800 deep
 # rindërtim lokal i blloqeve rreth xhepave (seed si argument i tretë)
 python3 rebuild.py JWST 500 31
 python3 rebuild.py Enterprise 600 21
+# krater drejt xhepave/kubave të ngulur: koha, seed, maksimumi i kubave të hequr
+python3 crater.py JWST 400 1 80
+python3 crater.py Enterprise 800 3 80
+# pastrimi i komandave (pa humbur kuba)
+python3 prune.py Enterprise 1500
+python3 shorten.py Enterprise
+# raundi i fundit: pranim sipas kubave, pastaj pastrim
+NCMODE=1 python3 crater.py JWST 300 1 120
+python3 prune.py JWST 400 && python3 shorten.py JWST pruned_JWST_x.npy
 python3 verify.py JWST "$SPOC3_DIR"   # fitness zyrtar
 python3 verify.py ISS              # fitness zyrtar me kodin e ESA
 python3 make_submission.py         # krijon submission_iss.json etj. për https://optimize.esa.int/submit

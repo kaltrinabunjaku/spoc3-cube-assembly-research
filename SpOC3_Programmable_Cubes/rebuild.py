@@ -17,9 +17,14 @@ R = os.environ.get("SPOC3_DIR", "SpOC3/Challenge 3 Programmable Cubes")
 p, tl = sys.argv[1], float(sys.argv[2])
 SEED = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 rng = np.random.default_rng(SEED)
+NCMODE = os.environ.get('NCMODE') == '1'
+BIG = [(10, 250), (12, 400)] if (len(sys.argv) > 4 and sys.argv[4] == 'big') else []
 
-s = Solver(p, R, slack=2, pocket_w=2.0, inside_pen=0, seed=SEED, entry_check=False)
-x = np.load(f'{p}_x.npy')
+RANKW = int(os.environ.get('RANKW', '-1'))   # >=0: rindërto sipas renditjes nga zbërthimi i synimit
+s = Solver(p, R, slack=2, pocket_w=2.0, inside_pen=0, seed=SEED, entry_check=False, window=RANKW)
+IN = os.environ.get('IN', f'{p}_x.npy')
+OUT = os.environ.get('OUT')
+x = np.load(IN)
 for k in range(len(x) // 2):
     s.move_cube(int(x[2 * k]), int(x[2 * k + 1]))
 print(f'start: C={s.nc}/{s.n} L={len(s.cmds)} f={s.fitness_of(s.nc, len(s.cmds)):.5f}', flush=True)
@@ -77,7 +82,7 @@ def rebuild(center, rad, max_remove):
             if not ok:
                 break
     s.entry_check = False
-    if s.nc > C0:
+    if s.fitness_of(s.nc, len(s.cmds)) < s.fitness_of(C0, snap[2]) or (NCMODE and s.nc > C0):
         return True
     s.restore(snap)
     return False
@@ -88,12 +93,16 @@ while time.time() - t0 < tl:
     improved = False
     holes = [tuple(int(v) for v in c) for c in s.empty_target_cells()]
     rng.shuffle(holes)
+    if BIG and holes:
+        H = np.array(holes)
+        cen = tuple(int(v) for v in np.round(H.mean(0)))
+        holes = [cen] + holes
     for hole in holes:
         if time.time() - t0 > tl:
             break
-        if s.grid[hole] >= 0:
+        if s.grid[hole] >= 0 and not BIG:
             continue
-        for rad, mr in [(2, 8), (2, 15), (3, 15), (3, 25), (4, 30), (5, 45), (5, 70), (6, 90), (7, 120), (8, 160)]:
+        for rad, mr in [(2, 8), (2, 15), (3, 15), (3, 25), (4, 30), (5, 45), (5, 70), (6, 90), (7, 120), (8, 160)] + BIG:
             if rebuild(hole, rad, mr):
                 f = s.fitness_of(s.nc, len(s.cmds))
                 print(f'  {time.time()-t0:.0f}s: rindërtim rreth {hole} (r={rad}, max {mr}) -> C={s.nc}/{s.n} f={f:.5f}', flush=True)
@@ -103,6 +112,12 @@ while time.time() - t0 < tl:
         break
 
 f = s.fitness_of(s.nc, len(s.cmds))
+if OUT:
+    _o = []
+    for _i, _c in s.cmds:
+        _o += [_i, _c]
+    _o.append(-1)
+    np.save(OUT, np.array(_o, dtype=np.int64))
 sf = f'{p}_x.npy.score'
 if f < float(open(sf).read()):
     out = []

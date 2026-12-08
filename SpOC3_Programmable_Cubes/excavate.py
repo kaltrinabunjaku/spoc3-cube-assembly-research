@@ -11,7 +11,7 @@ Gërmimi, për çdo xhep H:
 Pranohet vetëm nëse numri i kubave të saktë rritet; përndryshe gjendja rikthehet.
 
 Përdorimi: python3 excavate.py ISS|JWST|Enterprise koha_s
-Rruga e dosjes së ESA-s merret nga variabla SPOC3_DIR.
+Rruga e dosjes së ESA-s merret nga variabla SPOC3_DIR (p.sh. ../esa_reference).
 """
 import os, sys, time, itertools
 import numpy as np
@@ -26,7 +26,9 @@ SEED = int(sys.argv[4]) if len(sys.argv) > 4 else 0
 rng = np.random.default_rng(SEED)
 
 s = Solver(p, R, slack=2, pocket_w=2.0, inside_pen=0, seed=0)
-x = np.load(f'{p}_x.npy')
+IN = os.environ.get('IN', f'{p}_x.npy')
+OUT = os.environ.get('OUT')
+x = np.load(IN)
 for k in range(len(x) // 2):
     s.move_cube(int(x[2 * k]), int(x[2 * k + 1]))
 print(f'start: C={s.nc}/{s.n} L={len(s.cmds)} f={s.fitness_of(s.nc, len(s.cmds)):.5f}', flush=True)
@@ -192,6 +194,12 @@ while time.time() - t0 < tl:
         break
 
 f = s.fitness_of(s.nc, len(s.cmds))
+if OUT:
+    _o = []
+    for _i, _c in s.cmds:
+        _o += [_i, _c]
+    _o.append(-1)
+    np.save(OUT, np.array(_o, dtype=np.int64))
 sf = f'{p}_x.npy.score'
 if f < float(open(sf).read()):
     out = []

@@ -357,7 +357,11 @@ class Solver:
                 # qelizat me perparesi: rank shume i larte -> ndertohen te parat
                 top = int(self.rank_grid.max())
                 for cell, level in priority.items():
-                    self.rank_grid[cell] = top + 1000 * level
+                    if level == 0:
+                        # ruaj rendin e zberthimit, por mbi te gjitha qelizat e tjera
+                        self.rank_grid[cell] = top + 1 + self.rank_grid[cell]
+                    else:
+                        self.rank_grid[cell] = top + 1000 * level
 
     # ---------- gjendja
     def reset_state(self):
